@@ -1,0 +1,8 @@
+#include <windows.h>
+
+#include "resource.h"
+
+IDI_MOUSEJIGGLER ICON "mousejiggler.ico"
+IDI_MOUSEJIGGLER_DISABLED ICON "disabled.ico"
+IDI_FREQUENCY ICON "frequency.ico"
+IDI_EXIT ICON "exit.ico"

@@ -11,9 +11,9 @@ project("MouseJiggler")
 add_executable(MouseJiggler
   main.cpp
   resource.h
-  MouseJiggler.rc
-  MouseJiggler.ico
-  mousejigglerdisabled.ico
+  mousejiggler.rc
+  mousejiggler.ico
+  disabled.ico
   frequency.ico
   exit.ico
 )

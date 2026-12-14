@@ -8,9 +8,29 @@ endif()
 
 project("MouseJiggler")
 
+find_package(Git QUIET)
+set(MOUSEJIGGLER_VERSION "0.0.0")
+if(GIT_FOUND)
+  execute_process(
+    COMMAND "${GIT_EXECUTABLE}" describe --tags --always --dirty
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    OUTPUT_VARIABLE MOUSEJIGGLER_GIT_DESCRIBE
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+    RESULT_VARIABLE MOUSEJIGGLER_GIT_RESULT
+  )
+  if(MOUSEJIGGLER_GIT_RESULT EQUAL 0 AND NOT MOUSEJIGGLER_GIT_DESCRIBE STREQUAL "")
+    string(REGEX REPLACE "^v" "" MOUSEJIGGLER_VERSION "${MOUSEJIGGLER_GIT_DESCRIBE}")
+  endif()
+endif()
+
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
+configure_file(version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/version.h" @ONLY)
+
 add_executable(MouseJiggler
   main.cpp
   resource.h
+  version.h.in
   mousejiggler.rc
   mousejiggler.ico
   disabled.ico
@@ -31,4 +51,5 @@ set_target_properties(MouseJiggler PROPERTIES WIN32_EXECUTABLE TRUE)
 if(MSVC)
   set_property(TARGET MouseJiggler APPEND_STRING PROPERTY LINK_FLAGS " /ENTRY:mainCRTStartup")
 endif()
+target_include_directories(MouseJiggler PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(MouseJiggler PRIVATE user32 shell32)

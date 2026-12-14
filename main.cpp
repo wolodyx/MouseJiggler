@@ -3,6 +3,7 @@
 #include <iostream>
 
 #include "resource.h"
+#include "version.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -180,7 +181,10 @@ NOTIFYICONDATAW MakeTrayData() {
 }
 
 const wchar_t* TrayTooltip() {
-  return g_state.enabled ? L"MouseJiggler (enabled)" : L"MouseJiggler (disabled)";
+  static wchar_t tooltip[128] = {};
+  swprintf_s(tooltip, L"MouseJiggler %s (%s)", MOUSEJIGGLER_VERSION,
+    g_state.enabled ? L"enabled" : L"disabled");
+  return tooltip;
 }
 
 HICON LoadTrayIcon(int resourceId, bool& owned) {

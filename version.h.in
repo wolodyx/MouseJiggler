@@ -1,0 +1,3 @@
+#pragma once
+
+#define MOUSEJIGGLER_VERSION L"@MOUSEJIGGLER_VERSION@"

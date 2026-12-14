@@ -49,6 +49,11 @@ you need.
 
 ## Installation
 
+Prebuilt binaries are attached to [GitHub Releases](../../releases): download
+`MouseJiggler-v<version>-win-x64.zip`, extract `MouseJiggler.exe`, and run it.
+
+To build from source:
+
 ```powershell
 git clone https://github.com/wolodyx/MouseJiggler.git
 cd MouseJiggler

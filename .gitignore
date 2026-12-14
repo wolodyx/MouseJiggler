@@ -1,2 +1,7 @@
-.vs
-out
+.vs/
+.vscode/
+out/
+build/
+cmake-build-*/
+CMakeUserPresets.json
+RCa[0-9a-fA-F]*

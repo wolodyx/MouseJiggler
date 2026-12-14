@@ -27,6 +27,9 @@ you need.
   while the workstation is locked instead of exiting.
 - **Console-friendly** - `--verbose` prints timestamped status output to the
   console that launched the app.
+- **CapsLock layout switching** - optional mode that turns CapsLock into a
+  keyboard layout switcher instead of a case-lock key (`--capslock-layout` or
+  the tray menu).
 
 ## Tech Stack
 
@@ -79,6 +82,7 @@ jiggling with the default settings.
 
 ```text
 Usage: MouseJiggler [--interval <seconds>] [--distance <pixels>] [--verbose]
+                   [--capslock-layout]
 ```
 
 | Option | Description | Default |
@@ -86,6 +90,7 @@ Usage: MouseJiggler [--interval <seconds>] [--distance <pixels>] [--verbose]
 | `-i`, `--interval <seconds>` | Seconds between jiggles (1-3600). | `5` |
 | `-d`, `--distance <pixels>` | Pixels moved per jiggle (1-1000). | `2` |
 | `-v`, `--verbose` | Print timestamped status output. | disabled |
+| `--capslock-layout` | Use CapsLock to switch keyboard layouts instead of toggling case lock. | disabled |
 | `-h`, `--help`, `/?` | Show usage and exit. | - |
 
 ### Notification-area menu
@@ -96,6 +101,7 @@ Right-click the icon to open the menu:
 | --- | --- |
 | **Start** / **Stop** | Enables or disables jiggling. The check mark shows the current state. Double-clicking the icon does the same. |
 | **Frequency** | Choose a preset (1, 2, 5, 10, 30 or 60 seconds) or **Custom...** to enter any interval from 1 to 3600 seconds. |
+| **CapsLock layout: on/off** | Toggle the optional mode that makes CapsLock switch the active keyboard layout. The check mark shows the current state. |
 | **Exit** | Stops the timer, removes the icon, and quits. |
 
 The tooltip shows whether jiggling is currently enabled or disabled. Pressing

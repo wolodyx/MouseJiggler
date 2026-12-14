@@ -18,6 +18,7 @@ struct JigglerOptions {
   std::chrono::milliseconds interval{ 5000 };
   int distancePixels{ 2 };
   bool verbose{ false };
+  bool capslockSwitchesLayout{ false };
 };
 
 enum class ParseResult {
@@ -40,6 +41,8 @@ constexpr wchar_t kWindowTitle[] = L"MouseJiggler";
 
 // Message sent by Shell_NotifyIcon to the hidden main window.
 constexpr UINT kTrayCallbackMessage = WM_APP + 1;
+// Message posted by the keyboard hook when CapsLock is pressed.
+constexpr UINT kCapsLockMessage = WM_APP + 2;
 constexpr UINT kTrayIconId = 1;
 constexpr UINT_PTR kJiggleTimerId = 1;
 
@@ -48,6 +51,7 @@ constexpr int kFrequencyEditId = 2001;
 constexpr UINT kCommandToggleEnabled = 1001;
 constexpr UINT kCommandFrequencyCustom = 1003;
 constexpr UINT kCommandExit = 1004;
+constexpr UINT kCommandToggleCapsLockLayout = 1005;
 constexpr UINT kCommandFrequencyPresetBase = 1100;
 
 constexpr long kFrequencyPresetsSeconds[] = { 1, 2, 5, 10, 30, 60 };
@@ -104,6 +108,7 @@ private:
 void PrintUsage() {
   std::cout <<
     "Usage: MouseJiggler [--interval <seconds>] [--distance <pixels>] [--verbose]\n"
+    "                   [--capslock-layout]\n"
     "\n"
     "Moves the mouse pointer once every interval so the system is not\n"
     "considered idle. The application adds an icon to the notification area;\n"
@@ -117,6 +122,7 @@ void PrintUsage() {
     "  -i, --interval <seconds>  Seconds between jiggles (1-3600, default 5).\n"
     "  -d, --distance <pixels>   Pixels moved per jiggle (1-1000, default 2).\n"
     "  -v, --verbose             Print status output (disabled by default).\n"
+    "      --capslock-layout     Use CapsLock to switch keyboard layouts.\n"
     "  -h, --help                Show this help text.\n";
 }
 
@@ -151,6 +157,9 @@ struct JigglerState {
   LONG step = 0;
   unsigned long long jiggleCount = 0;
   bool pointerAvailable = true;
+  bool capslockSwitchesLayout = false;
+  HHOOK keyboardHook = nullptr;
+  bool capsLockDown = false;
   HWND window = nullptr;
   HWND frequencyWindow = nullptr;
   HICON enabledIcon = nullptr;
@@ -274,6 +283,113 @@ void PerformJiggle() {
             << "). Retrying..." << std::endl;
     }
     g_state.pointerAvailable = false;
+  }
+}
+
+void SwitchKeyboardLayout() {
+  HWND foreground = GetForegroundWindow();
+  if (foreground == nullptr)
+    return;
+
+  const DWORD threadId = GetWindowThreadProcessId(foreground, nullptr);
+  const HKL current = GetKeyboardLayout(threadId);
+
+  HKL layouts[64] = {};
+  const int count = GetKeyboardLayoutList(ARRAYSIZE(layouts), layouts);
+  if (count <= 1)
+    return;
+
+  // Drop duplicates so each layout appears once in the cycle.
+  int uniqueCount = 0;
+  for (int i = 0; i < count; ++i) {
+    bool duplicate = false;
+    for (int j = 0; j < uniqueCount; ++j) {
+      if (layouts[j] == layouts[i]) {
+        duplicate = true;
+        break;
+      }
+    }
+    if (!duplicate)
+      layouts[uniqueCount++] = layouts[i];
+  }
+  if (uniqueCount <= 1)
+    return;
+
+  int nextIndex = 0;
+  for (int i = 0; i < uniqueCount; ++i) {
+    if (layouts[i] == current) {
+      nextIndex = (i + 1) % uniqueCount;
+      break;
+    }
+  }
+
+  PostMessageW(foreground, WM_INPUTLANGCHANGEREQUEST, 0,
+    reinterpret_cast<LPARAM>(layouts[nextIndex]));
+  if (g_state.options.verbose)
+    std::cout << "Keyboard layout switched." << std::endl;
+}
+
+LRESULT CALLBACK KeyboardHookProc(int code, WPARAM wParam, LPARAM lParam) {
+  if (code == HC_ACTION) {
+    const auto* info = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lParam);
+    if (info->vkCode == VK_CAPITAL && (info->flags & LLKHF_INJECTED) == 0) {
+      const bool keyDown = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
+      const bool keyUp = wParam == WM_KEYUP || wParam == WM_SYSKEYUP;
+      if (keyDown) {
+        // Ignore auto-repeat while the key is held down.
+        if (!g_state.capsLockDown) {
+          g_state.capsLockDown = true;
+          if (g_state.window != nullptr)
+            PostMessageW(g_state.window, kCapsLockMessage, 0, 0);
+        }
+        return 1;
+      }
+      if (keyUp) {
+        g_state.capsLockDown = false;
+        return 1;
+      }
+    }
+  }
+  return CallNextHookEx(g_state.keyboardHook, code, wParam, lParam);
+}
+
+bool InstallKeyboardHook() {
+  if (g_state.keyboardHook != nullptr)
+    return true;
+
+  g_state.keyboardHook = SetWindowsHookExW(WH_KEYBOARD_LL, KeyboardHookProc,
+    GetModuleHandleW(nullptr), 0);
+  g_state.capsLockDown = false;
+  if (g_state.keyboardHook == nullptr) {
+    std::cerr << "Warning: unable to install the keyboard hook (error " << GetLastError()
+          << ")." << std::endl;
+    return false;
+  }
+  return true;
+}
+
+void UninstallKeyboardHook() {
+  if (g_state.keyboardHook != nullptr) {
+    UnhookWindowsHookEx(g_state.keyboardHook);
+    g_state.keyboardHook = nullptr;
+  }
+  g_state.capsLockDown = false;
+}
+
+void SetCapsLockLayoutEnabled(bool enabled) {
+  if (g_state.capslockSwitchesLayout == enabled)
+    return;
+
+  g_state.capslockSwitchesLayout = enabled;
+  if (enabled) {
+    InstallKeyboardHook();
+  }
+  else {
+    UninstallKeyboardHook();
+  }
+
+  if (g_state.options.verbose) {
+    std::cout << "CapsLock layout: " << (enabled ? "on" : "off") << std::endl;
   }
 }
 
@@ -419,6 +535,9 @@ void HandleCommand(HWND window, UINT commandId) {
   case kCommandFrequencyCustom:
     ShowFrequencyWindow();
     break;
+  case kCommandToggleCapsLockLayout:
+    SetCapsLockLayoutEnabled(!g_state.capslockSwitchesLayout);
+    break;
   case kCommandExit:
     DestroyWindow(window);
     break;
@@ -527,6 +646,9 @@ void ShowContextMenu(HWND window) {
     SetLastMenuItemBitmap(menu, frequencyBitmap);
   }
 
+  AppendMenuW(menu, MF_STRING | (g_state.capslockSwitchesLayout ? MF_CHECKED : 0),
+    kCommandToggleCapsLockLayout, L"CapsLock switches layout");
+
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, kCommandExit, L"Exit");
   SetLastMenuItemBitmap(menu, exitBitmap);
@@ -570,6 +692,9 @@ LRESULT CALLBACK MainWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM
       break;
     }
     return 0;
+  case kCapsLockMessage:
+    SwitchKeyboardLayout();
+    return 0;
   case WM_COMMAND:
     HandleCommand(window, LOWORD(wParam));
     return 0;
@@ -580,6 +705,7 @@ LRESULT CALLBACK MainWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM
     KillTimer(window, kJiggleTimerId);
     RemoveTrayIcon();
     DestroyTrayIcons();
+    UninstallKeyboardHook();
     PostQuitMessage(0);
     return 0;
   default:
@@ -639,6 +765,11 @@ ParseResult ParseArguments(int argc, char* argv[], JigglerOptions& options, std:
       continue;
     }
 
+    if (argument == "--capslock-layout") {
+      options.capslockSwitchesLayout = true;
+      continue;
+    }
+
     const bool isInterval = argument == "-i" || argument == "--interval";
     const bool isDistance = argument == "-d" || argument == "--distance";
     if (!isInterval && !isDistance) {
@@ -675,6 +806,7 @@ ParseResult ParseArguments(int argc, char* argv[], JigglerOptions& options, std:
 int RunJiggler(JigglerOptions options) {
   g_state.options = options;
   g_state.step = options.distancePixels;
+  g_state.capslockSwitchesLayout = options.capslockSwitchesLayout;
 
   HINSTANCE instance = GetModuleHandleW(nullptr);
 
@@ -713,6 +845,8 @@ int RunJiggler(JigglerOptions options) {
   g_state.taskbarCreatedMessage = RegisterWindowMessageW(L"TaskbarCreated");
   AddTrayIcon();
   SetConsoleCtrlHandler(ConsoleCtrlHandler, TRUE);
+  if (options.capslockSwitchesLayout)
+    InstallKeyboardHook();
 
   std::cout << "MouseJiggler: moving the pointer " << options.distancePixels << " px every "
         << std::chrono::duration<double>(options.interval).count()
